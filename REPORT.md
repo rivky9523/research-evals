@@ -88,7 +88,7 @@
 
 **קישור ציבורי להשוואת הריצות ב־Langfuse:** _(להדביק כאן את הקישור הציבורי)_
 
-צילומי מסך: `screenshots/langfuse-dataset.png` (ה־dataset עם 30 פריטים), `screenshots/langfuse-compare.png` (השוואת הריצות v1, v2 ו־v3).
+צילומי מסך: `screenshots/langfuse-dataset.png` (ה־dataset עם 30 פריטים), `screenshots/langfuse-compare.png` (השוואת הריצות: v3 כ־Baseline מול v2 ו־v1. החיצים ↗/↘ סופרים בכמה משימות כל גרסה טובה או גרועה מ־v3. הממוצעים בצילום הם של העמוד המוצג, 20 משימות, ולכן שונים מעט מהטבלה למעלה, שמחושבת על כל 30 המשימות).
 
 ## חלק 5 (אתגר): השער
 
