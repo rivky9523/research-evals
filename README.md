@@ -58,9 +58,9 @@ This project measures whether the answer is good, and blocks a new agent version
 |---|---|
 | Langfuse dataset, 30 items | ![dataset](screenshots/langfuse-dataset.png) |
 | Langfuse run comparison, v1 / v2 / v3 | ![compare](screenshots/langfuse-compare.png) |
-| `validate_judge.py`, TPR / TNR | ![judge](screenshots/validate-judge.png) |
-| `gate.py --prompt v2`, blocked | ![gate v2](screenshots/gate-v2-blocked.png) |
-| `gate.py --prompt v3 --approve`, passed | ![gate v3](screenshots/gate-v3-passed.png) |
+| Terminal output of `python validate_judge.py` (TPR / TNR) | ![judge](screenshots/validate-judge.png) |
+| Terminal output of `python gate.py --prompt v2`: blocked | ![gate v2](screenshots/gate-v2-blocked.png) |
+| Terminal output of `python gate.py --prompt v3`: passed | ![gate v3](screenshots/gate-v3-passed.png) |
 | The PR comment from the GitHub Action (blocked PR) | ![pr comment](screenshots/blocked-pr-comment.png) |
 
 ## How to run
