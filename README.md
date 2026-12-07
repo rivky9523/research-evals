@@ -1,6 +1,6 @@
 # Evaluating the "Ofek Cars" Research Agent
 
-**Authors:** Rivky Peretz and Yehudit Pollak (רבקי פרץ ויהודית פולק)
+**Authors:** RIVKY PERETZ, YEHUDIT POLLACK
 
 Lesson 4 exercise: Deep Research and Advanced Evaluation (evaluators, LLM judges and a CI/CD quality gate).
 The company, documents, websites and data are fictional and were written for the exercise.
@@ -61,7 +61,8 @@ This project measures whether the answer is good, and blocks a new agent version
 | Terminal output of `python validate_judge.py` (TPR / TNR) | ![judge](screenshots/validate-judge.png) |
 | Terminal output of `python gate.py --prompt v2`: blocked | ![gate v2](screenshots/gate-v2-blocked.png) |
 | Terminal output of `python gate.py --prompt v3`: passed | ![gate v3](screenshots/gate-v3-passed.png) |
-| The PR comment from the GitHub Action (blocked PR) | ![pr comment](screenshots/blocked-pr-comment.png) |
+| [PR #1](https://github.com/rivky9523/research-evals/pull/1), activate v3: the gate passes | ![passed pr](screenshots/passed-pr-comment.png) |
+| [PR #2](https://github.com/rivky9523/research-evals/pull/2), drop the "say what you did not find" rule: the gate blocks it (`no_fabrication` 0.833 → 0, plus regressions on m08, u01–u04) | ![pr comment](screenshots/blocked-pr-comment.png) |
 
 ## How to run
 
