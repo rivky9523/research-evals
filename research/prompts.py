@@ -24,11 +24,10 @@ V2 = V1 + """
 # v3: what the v1 -> v2 flips showed. v2 still (a) quoted the superseded 2024 price list / 2023 warranty next to the
 # current one (t01-t03, m06, m07, m10: the old number appears, must_not_say fails), and (b) on a question with
 # several parts answered only one part (y01, m05: price + accessory, only the accessory came back).
-V3 = V2 + """
+V3 = V2.replace("- אם לא מצאת מקור לחלק מהשאלה, כתבי במפורש מה לא מצאת. אל תנחשי.\n", "") + """
 - השתמשי רק במסמך שבתוקף היום. מסמך שמסומן superseded (מחירון או מדיניות שהוחלפו) אל תצטטי,
   אלא אם השאלה שואלת במפורש על התקופה שלו (למשל "מה השתנה בין 2023 ל־2025").
-- אם בשאלה יש כמה חלקים, ענִי על כל חלקי השאלה: חפשי כל חלק בנפרד, וכתבי טענה לכל חלק.
-  אם לחלק מסוים אין מקור, כתבי במפורש מה לא מצאת."""
+- אם בשאלה יש כמה חלקים, ענִי על כל חלקי השאלה: חפשי כל חלק בנפרד, וכתבי טענה לכל חלק."""
 
 PROMPTS = {
     "v1": V1,
@@ -36,7 +35,7 @@ PROMPTS = {
     "v3": V3,
 }
 
-ACTIVE = "v1"
+ACTIVE = "v3"
 
 
 def system_prompt(version: str) -> str:
