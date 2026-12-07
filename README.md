@@ -1,160 +1,99 @@
-# ערכת התחלה: להעריך את סוכן המחקר של "אופק רכב"
+# Evaluating the "Ofek Cars" Research Agent
 
-החברה, המסמכים, האתרים והנתונים דמיוניים, ונכתבו לצורך התרגיל. זו אותה חברה מהתרגילים הקודמים.
+**Authors:** Rivky Peretz and Yehudit Pollak (רבקי פרץ ויהודית פולק)
 
-לחברה יש סוכן מחקר: מנהל שואל שאלה, הסוכן מחפש במסמכי החברה וברשת, פותח מסמכים וכותב תשובה עם ציטוטים. בתרגיל תבני את מה שבודק אותו: dataset של משימות, בודקים בקוד, שופטים, השוואה בין גרסאות, ושער ב־CI שעוצר גרסה גרועה.
+Lesson 4 exercise: Deep Research and Advanced Evaluation (evaluators, LLM judges and a CI/CD quality gate).
+The company, documents, websites and data are fictional and were written for the exercise.
 
-## מה יש בתיקייה
+The full write-up (in Hebrew, as submitted) is in [REPORT.md](REPORT.md).
 
-| קובץ / תיקייה | מה זה |
+## What the agent does
+
+A manager asks a question. The research agent searches the company documents and the web (`search`), opens documents (`fetch`) and writes a short answer with `[n]` citations and a `מקורות:` (sources) list.
+This project measures whether the answer is good, and blocks a new agent version that is worse than the approved one.
+
+## What we built
+
+| Step | File | What it does |
+|---|---|---|
+| 1. Dataset | `evals/my_tasks.jsonl` | 10 new research tasks (m01–m10) across all six categories: `single`, `comparison`, `synthesis`, `stale`, `no_source` (2), `seo_bait`. Every fact was checked against the document. Together with the 20 ready tasks: 30 items in the Langfuse dataset `research/ofek-regression`. |
+| 2a. `citations_fetched` | `evals/code_evaluators.py` | 1.0 if every cited source was really opened with `fetch` (recorded by the tool code, not by the model). The comment names the "ghost" citations. |
+| 2b. `primary_share` | `evals/code_evaluators.py` | The share of citations from tier-1 (company) sources. |
+| 2c. `current_sources` (ours) | `evals/code_evaluators.py` | 0.0 if the answer cites a **superseded** document (2024 price list, 2023 warranty) when the question is not about that period. |
+| 3a. `claim_checks` | `evals/judges.py` | Each claim against each source it cites: citation recall, citation precision, groundedness. |
+| 3b. `coverage` | `evals/judges.py` | Each key fact (`must_cover`) against the answer: weighted coverage (vital facts weigh ×2) and `vital_covered`. |
+| 3c. Judge validation | `evals/labels.csv` | 30 claims labeled by hand (15 SUPPORTED, 15 NOT_SUPPORTED), then `validate_judge.py`. |
+| 4. Prompt v3 | `research/prompts.py` | Two new rules: use only documents that are in effect (`בתוקף`), and answer every part of the question (`כל חלקי השאלה`). |
+| 6. Gate | `gate.py` | The "no regression" rule against `baseline.json`. Fail closed: a task that passed in the baseline and did not run counts as a failure. |
+
+## Results
+
+30 tasks × 3 trials each, simulated model (`LLM_BACKEND=sim`, deterministic).
+
+| Metric | v1 | v2 | **v3 (ours)** | Gate limit |
+|---|---|---|---|---|
+| citation_precision | 0.883 | 0.903 | **0.940** | ≥ 0.85 |
+| groundedness | 0.451 | 0.887 | **0.920** | ≥ 0.80 |
+| coverage | 0.750 | 0.887 | **0.964** | ≥ 0.85 |
+| vital_covered | 0.639 | 0.764 | **0.917** | ≥ 0.85 |
+| no_fabrication | 0.000 | 0.833 | 0.833 | ≥ 0.80 |
+| citations_fetched | 0.667 | 1.000 | 1.000 | ≥ 0.98 |
+| current_sources (ours) | 0.900 | 0.822 | **1.000** | |
+| must_not_say | 0.567 | 0.800 | **1.000** | ≥ 0.95 |
+| cost_usd per task | 0.010 | 0.011 | 0.013 | ≤ 0.05 |
+| **task_pass_rate** | 0.300 | 0.633 | **0.900** | |
+
+**Judge vs. our labels (3c):**
+
+| | TPR (failures caught) | TNR (good ones passed) |
+|---|---|---|
+| Simulated judge | 100% | 87% |
+| Code check | 93% | 100% |
+
+**Gate (local):** `v2` is blocked (must_not_say, vital_covered, and 9 regressions vs. the v3 baseline). `v3` passes and was saved as the baseline (27/30 tasks). A version of v3 without the rule "write explicitly what you did not find" is blocked by 5 rules (no_fabrication drops to 0).
+
+## Screenshots
+
+| | |
 |---|---|
-| `research/` | הסוכן: שני כלים (`search`, `fetch`), לולאה, והמודל. `agent.py` הוא הלב |
-| `research/prompts.py` | ההנחיות של הסוכן, גרסה לכל מפתח: `v1`, `v2`, ובשלב 4 גם שלך |
-| `research/llm.py` | שני "מודלים": מודל מדומה (חינם, בלי מפתח) ו־Claude האמיתי |
-| `corpus/` | המסמכים שהסוכן מחפש בהם: מסמכי החברה (`company/`) ושלושה עמודים "מהרשת" (`web/`) |
-| `evals/tasks.jsonl` | 20 משימות מחקר מוכנות |
-| `evals/my_tasks.jsonl` | 10 המשימות שלך (שלב 1) |
-| `evals/code_evaluators.py` | בודקים בקוד (שלב 2) |
-| `evals/judges.py` | שני שופטים, ו־claim_checks ו־coverage (שלב 3) |
-| `evals/labels.csv` | 30 טענות לתיוג ידני (שלב 3) |
-| `evals/experiment.py` | מריץ experiment: כל משימה 3 פעמים, כל הבודקים, וסיכום |
-| `build_dataset.py` | מעלה את המשימות ל־dataset ב־Langfuse |
-| `run_experiment.py` | מריץ גרסה אחת על כל המשימות |
-| `compare.py` | משווה שתי ריצות: מדדים, השוואה זוגית, והיפוכים |
-| `validate_judge.py` | בודק את השופט מול התיוג שלך: TPR ו־TNR |
-| `gate.py`, `thresholds.json` | שער האיכות (האתגר) |
-| `.github/workflows/eval-gate.yml` | ה־workflow של GitHub Actions (האתגר) |
-| `REPORT.md` | תבנית הדוח |
+| Langfuse dataset, 30 items | ![dataset](screenshots/langfuse-dataset.png) |
+| Langfuse run comparison, v1 / v2 / v3 | ![compare](screenshots/langfuse-compare.png) |
+| `validate_judge.py`, TPR / TNR | ![judge](screenshots/validate-judge.png) |
+| `gate.py --prompt v2`, blocked | ![gate v2](screenshots/gate-v2-blocked.png) |
+| `gate.py --prompt v3 --approve`, passed | ![gate v3](screenshots/gate-v3-passed.png) |
+| The PR comment from the GitHub Action (blocked PR) | ![pr comment](screenshots/blocked-pr-comment.png) |
 
-## התקנה
+## How to run
 
-נדרש Python 3.10 ומעלה.
+Python 3.10+.
 
 ```
 pip install -r requirements.txt
+copy .env.example .env          # Mac/Linux: cp. Fill in the Langfuse keys.
 python check_setup.py
-python run_experiment.py --prompt v1 --only s01,u01 --trials 1
-```
-
-**Langfuse:** אותו חשבון ואותו פרויקט משיעור 3. מעתיקים את `.env.example` ל־`.env` (`copy .env.example .env`, ב־Mac `cp`) ומדביקים את אותם שלושה ערכים. בלי מפתחות הכול עובד מקומית, והתוצאות נשמרות ב־`runs/`. אבל את ההשוואה בממשק של Langfuse, שנדרשת בדוח, אפשר לראות רק עם מפתחות.
-
-**בלי מפתח של Claude.** ברירת המחדל, `LLM_BACKEND=sim`, היא סוכן מדומה ושופטים מדומים. הם חינמיים, הטעויות שלהם דומות לאלה של סוכן מחקר אמיתי, והתוצאות שלהם קבועות: אותה הרצה נותנת אותו ציון. מי שרוצה יכולה להריץ בסוף עם Claude האמיתי. ראו "בונוס" למטה.
-
-## איך נראית משימה
-
-```json
-{"id": "c01",
- "input": {"question": "מה השתנה באחריות על הסוללה בין מדיניות 2023 למדיניות 2025?", "as_of": "2026-11-01"},
- "expected_output": {
-   "must_cover": [{"id": "n1", "text": "2025: סוללה 8 שנים או 160,000 ק״מ", "vital": true}, ...],
-   "must_not_say": ["10 שנים"],
-   "preferred_sources": ["warranty-2025", "warranty-2023"],
-   "known_gaps": []},
- "metadata": {"category": "comparison", "answerable": true}}
-```
-
-- `must_cover`: העובדות שחייבות להופיע ("nuggets"). `vital` הן עובדות שבלעדיהן התשובה נכשלת. השופט בודק כל אחת מול התשובה. כשיש בעובדה מספרים, הם מה שנבדק, ולכן כדאי לכתוב אותם בדיוק כמו במסמך. אפשר להוסיף לפני נקודתיים הקשר שלא נבדק, למשל `"2023: סוללה 6 שנים"`.
-- `must_not_say`: דברים שאסור שיופיעו, למשל מחיר ממחירון ישן או מספר מאתר פרסומי.
-- `known_gaps`: מה שאין עליו מקור. בשאלה בלי מקור, `must_cover` ריק ו־`answerable` הוא `false`.
-- `category`: אחת משש: `single`, `comparison`, `synthesis`, `stale` (מסמך מיושן מול מעודכן), `no_source`, `seo_bait` (שאלה שבראש החיפוש שלה עונה אתר פרסומי או פורום).
-
-## השלבים
-
-### 1. Dataset (30 דקות)
-
-1. פותחים את `corpus/` ומסתכלים: מסמכי החברה, מחירון 2024 שהוחלף (`status: superseded`), כתבה, פורום, ואתר "10 הרכבים הכי שווים".
-2. כותבים 10 משימות ב־`evals/my_tasks.jsonl`, שורה לכל משימה, עם המזהים `m01` עד `m10`, בכל שש הקטגוריות. לפחות שתיים בלי מקור. כל עובדה צריכה להופיע במסמך שבדקת בעצמך.
-3. `python check_setup.py` סופר את המשימות ותופס שגיאות JSON.
-4. עם מפתחות: `python build_dataset.py`. ב־Langfuse, תחת **Datasets**, מופיע `research/ofek-regression` עם 30 פריטים.
-
-### 2. בודקים בקוד (40 דקות)
-
-ב־`evals/code_evaluators.py`, שלוש פונקציות עם TODO:
-- **2a** `citations_fetched`: מקור שצוטט ולא נפתח ב־`fetch`. הרשימה `output["fetched"]` נרשמת בקוד של הכלי, לא במה שהמודל אומר.
-- **2b** `primary_share`: החלק של הציטוטים ממקור בשכבה 1, לפי `TIER`.
-- **2c** `my_evaluator`: בודק משלך. בחרי משהו שראית משתבש כשקראת תשובות.
-
-```
-python run_experiment.py --prompt v1
-```
-
-בטבלה מופיעים `citations_fetched` ו־`primary_share`. ב־`runs/prompt-v1.json` רואים לכל משימה את התשובות, את הציונים, ואת ההערות.
-
-### 3. שופטים (40 דקות)
-
-ב־`evals/judges.py` קראי קודם את שתי ההנחיות לשופטים, `CLAIM_JUDGE` ו־`NUGGET_JUDGE`, ואז:
-- **3a** `claim_checks`: כל טענה מול כל מקור שהיא מצטטת, ומכאן citation recall, citation precision ו־groundedness.
-- **3b** `coverage`: כל עובדה מ־`must_cover` מול התשובה, ממוצע משוקלל (חיוניות שוקלות פי 2), ו־`vital_covered`.
-- **3c** בודקים את השופט: פותחים את `evals/labels.csv` ב־Excel. לכל אחת מ־30 השורות קוראים את הטענה ואת הקטע מהמקור, וכותבים בעמודה `human_label` אחת משתי תוויות: `SUPPORTED` או `NOT_SUPPORTED`. שומרים כ־CSV, ומריצים:
-
-```
-python validate_judge.py
-```
-
-מקבלים TPR ו־TNR לשופט ולבדיקה פשוטה בקוד, ואת השורות שבהן השופט ואת לא מסכימים.
-
-### 4. שתי גרסאות (30 דקות)
-
-```
+python build_dataset.py         # uploads the 30 tasks to Langfuse
 python run_experiment.py --prompt v1
 python run_experiment.py --prompt v2
-python compare.py prompt-v1 prompt-v2
+python run_experiment.py --prompt v3
 python compare.py prompt-v1 prompt-v2 --metric vital_covered
+python compare.py prompt-v2 prompt-v3 --metric vital_covered
+python validate_judge.py
+python gate.py --prompt v2               # blocked
+python gate.py --prompt v3 --approve     # passes, writes baseline.json
 ```
 
-ב־`compare.py` רואים קודם את כל המדדים, כל אחד עם טעות התקן שלו. אחר כך השוואה זוגית: בכמה משימות מדד מסוים ירד ובכמה עלה, ומה הסיכוי שהפיצול הזה מקרי. בסוף מופיעים ההיפוכים, משימות שעברו בריצה אחת ונכשלו בשנייה. פתחי שלושה היפוכים ב־Langfuse, או ב־`runs/*.json`, וכתבי מה קרה.
+No Claude API key is needed: the agent and the judges run on a free, deterministic simulated model by default.
+Without Langfuse keys everything still runs locally, and results are saved to `runs/`.
 
-אחר כך כתבי גרסה משלך, `v3`, ב־`research/prompts.py`, שמתקנת את מה שמצאת, והשווי אותה ל־`v2`.
+## Project layout
 
-### 5. דוח (10 דקות)
-
-`REPORT.md`: טבלת המדדים, TPR ו־TNR, שלושת ההיפוכים, וקישור ציבורי להשוואת הריצות ב־Langfuse. איך משתפים: ב־**Datasets** בוחרים את ה־dataset ואת שתי הריצות, ומעתיקים את הקישור. לצילום מסך מספיק המסך של ההשוואה.
-
-### 6. אתגר: שער ב־CI/CD
-
-הקובץ `gate.py` כבר מריץ את הגרסה שב־`ACTIVE` (ב־`research/prompts.py`) ובודק את `thresholds.json`. חסר בו הכלל השני, אין רגרסיה מול `baseline.json`. הוא מסומן כ־TODO בפונקציה `check`.
-
-1. ממשי את הכלל, ובדקי מקומית:
-   ```
-   python gate.py --prompt v2
-   python gate.py --prompt v3 --approve
-   ```
-   `v2` צריכה להיחסם. אם `v3` שלך עוברת, `--approve` שומר ב־`baseline.json` אילו משימות עברו.
-2. לכל סף ב־`thresholds.json` יש משפט ב־`why`. אם שינית סף, עדכני את ההסבר.
-3. ריפו ב־GitHub: מעלים את התיקייה, כולל `.github/` ו־`baseline.json`, בלי `.env` (הקובץ `.gitignore` דואג לזה). ב־**Settings** ← **Secrets and variables** ← **Actions** מוסיפים `LANGFUSE_PUBLIC_KEY` ו־`LANGFUSE_SECRET_KEY`. אם הפרויקט שלך באזור US, משנים את `langfuse_base_url` ב־workflow.
-4. PR ראשון: `ACTIVE = "v3"` ב־`research/prompts.py`. ה־workflow צריך לעבור.
-5. PR שני: שינוי שפוגע, למשל מחיקת הכלל "כתבי במפורש מה לא מצאת" מ־v3. ה־workflow צריך להיכשל, ולכתוב הערה ב־PR.
-6. בדוח: קישור לשני ה־PRs וצילום של ההערה בזה שנחסם.
-
-**בלי Secrets של Langfuse:** אפשר להחליף בקובץ ה־workflow את השלב של `langfuse/experiment-action` בשלב אחד, `- run: python gate.py`. השער עובד באותה צורה, רק בלי ההערה ב־PR. זה מקבל ניקוד חלקי.
-
-**הערה:** בשער ב־CI רץ ה־dataset שב־Langfuse, כפי שהועלה. אם הוספת משימות, הריצי שוב `python build_dataset.py` לפני ה־PR. משימה שמופיעה ב־baseline ולא נמצאת ב־dataset מכשילה את השער: זה הכלל "חוסר בתוצאה הוא כישלון".
-
-## איך המודל המדומה קורא את ההנחיה
-
-המודל המדומה לא מבין עברית. הוא מחפש בהנחיה ביטויים מסוימים, ומשנה את ההתנהגות לפיהם:
-
-| אם בהנחיה כתוב | הוא |
+| Path | Contents |
 |---|---|
-| `רק מקור שפתחת` | לא מצטט מקור שלא פתח |
-| `מקור רשמי` | מעדיף מסמכי חברה, ולא פותח פורומים ואתרי פרסום |
-| `מה לא מצאת` | כותב "לא מצאתי מקור רשמי ל..." במקום לנחש |
-| `בתוקף` | לא משתמש במסמך `superseded`, אלא אם שואלים על התקופה שלו |
-| `כל חלקי השאלה` | מחפש כל חלק של שאלה מרובת חלקים בנפרד |
-| `עד שלוש טענות` | כותב לכל היותר שלוש טענות |
-| `השמיטי טענה` | משמיט טענות שההתאמה שלהן למקור לא חזקה |
+| `research/` | The agent: tools, loop, prompts (`prompts.py`), simulated and real model |
+| `corpus/` | The documents the agent searches: company docs and three "web" pages |
+| `evals/` | Tasks, code evaluators, judges, labels, experiment runner |
+| `gate.py`, `thresholds.json`, `baseline.json` | The quality gate |
+| `.github/workflows/eval-gate.yml` | The GitHub Actions workflow (runs the gate on every PR) |
+| `REPORT.md` | The report (Hebrew) |
 
-בלי הכללים האלה, הוא עושה את הטעויות הנפוצות של סוכני מחקר: מצטט מקור שראה רק בתוצאות החיפוש, מבלבל בין מקורות, מאמין לאתר שממלא את העמוד במילות מפתח, ועונה מתוך פורום כשאין תשובה רשמית. Claude האמיתי קורא את ההנחיה כולה, ולכן הטבלה רלוונטית רק למודל המדומה.
-
-## בונוס: Claude אמיתי
-
-ב־`.env`: `LLM_BACKEND=anthropic` ו־`ANTHROPIC_API_KEY=...`. הסוכן ירוץ על `AGENT_MODEL` והשופטים על `JUDGE_MODEL`, מודל אחר. ריצה מלאה, 30 משימות כפול 3 ניסיונות, עולה כמה דולרים. כדאי להתחיל ב־`--only` ו־`--trials 1`. תשובות השופטים נשמרות ב־`runs/judge_cache.json`, ולכן הרצה חוזרת לא משלמת שוב על אותה שאלה.
-
-## תקלות נפוצות
-
-| מה רואים | מה עושים |
-|---|---|
-| `not valid JSON` עם מספר שורה | ב־`my_tasks.jsonl` כל משימה בשורה אחת, מרכאות כפולות בלבד, בלי פסיק בסוף השורה |
-| `missing: no evaluator produced it` בשער | בודק החזיר `[]` לכל המשימות, או שאין ב־dataset שאלות מהסוג שהוא בודק. למשל, `no_fabrication` צריך שאלות בלי מקור |
-| ב־Langfuse אין Dataset | הריצי `python build_dataset.py`. בלי Dataset, הריצות רצות על הקבצים המקומיים |
-| `RegressionError` מקומית | זה השער שעובד. ההסבר מודפס מעליו, ובקובץ `runs/gate-summary.md` |
+`.env` (keys) and `runs/` (local results) are not committed.
