@@ -1,166 +1,95 @@
-# ערכת התחלה: Token Economics לסוכן המחקר של "אופק רכב"
+# Token Economics for the "Ofek Cars" Research Agent
 
-החברה, המסמכים, האתרים והנתונים דמיוניים, ונכתבו לצורך התרגיל. זה אותו סוכן מחקר משיעור 4, עם אותו dataset ואותם evaluators.
+**Authors:** RIVKY PERETZ, YEHUDIT POLLACK
 
-הסוכן עובר את שער האיכות, אבל עולה יותר מדי. כל תשובה רצה על Sonnet, בלי cache, וצוות הכספים ביקש לחתוך את העלות לחצי עד הרבעון הבא. **המשימה שלך: להוריד את העלות לתשובה, בלי לפגוע באיכות שמדדנו בשיעור 4, ובלי שהסוכן יהיה איטי יותר.** את זה עושים בשני כלים מהשיעור: prompt caching ו־model routing. כל שינוי נמדד באותה צורה: איכות, עלות וזמן, על אותו dataset.
+Token economics and model choice for an AI research agent: measuring cost, latency and quality, prompt caching, and model routing.
+The company, documents, websites and data are fictional.
 
-## מה יש בתיקייה
+The full write-up (in Hebrew) is in [REPORT.md](REPORT.md).
 
-| קובץ / תיקייה | מה זה |
+## The goal
+
+The research agent passes its quality gate (citations, groundedness, coverage), but every answer ran on Sonnet with no cache. The finance team asked to cut the cost per answer in half, without losing quality and without making the agent slower.
+We measured quality, cost and time on the same dataset (30 tasks × 3 trials), added prompt caching, found what broke it, routed questions between Haiku and Sonnet, and added a budget rule to the gate.
+
+## What we built
+
+| Step | File | What it does |
+|---|---|---|
+| 2a. Prompt caching | `research/llm.py` | `build_request` adds two cache breakpoints: an explicit one on the system prompt (tools + system are the same in every run), and the top-level automatic one (each turn reads the whole conversation so far from the cache). |
+| 2b. The cache breaker | `research/prompts.py` | The system prompt started with a run id and the current time, so the prefix was different in every run and no run could read what another run wrote (`prefix` 0%). The header moved to the end of the first user message: the logging team still gets it, and `prefix` went from 0% to 99%. |
+| 3b. Router | `research/router.py` (`route`) | Rules on the question text only, no metadata. A multi-part question goes to Sonnet, and so does a price or warranty question that names no year (those topics have a superseded document that Haiku often quotes). Everything else goes to Haiku. |
+| 3c. Cascade | `research/router.py` (`needs_escalation`) | Haiku answers first. Five cheap checks on what the run recorded: no answer at all; a cited source that was never fetched; a cited superseded document; fewer cited claims than question parts; a question part that no cited sentence covers. If any check fails, the question runs again on Sonnet. |
+| Hybrid (ours) | `research/router.py` (`needs_strong_model`), `research/agent.py`, `research/configs.py` | Multi-part questions go straight to Sonnet, because Haiku fails them every time and the cascade paid twice for them. Every other question goes through the cascade. |
+| 6. Budget gate | `gate.py` (`check`), `thresholds.json` | `cost_per_task` ≤ 0.008 and `latency_p95` ≤ 15. Fail closed: a missing value is a failure, and so is a rule with no `max`. |
+
+## Results
+
+30 research tasks (including 10 we wrote) × 3 trials, simulated model (`LLM_BACKEND=sim`, deterministic). Each configuration is a Langfuse experiment and starts with a cold cache.
+
+| Config | $ / answer | vs baseline | p50 | p95 | cache | prefix | on Haiku | escalated | pass rate |
+|---|---|---|---|---|---|---|---|---|---|
+| baseline | 0.0163 | | 9.3s | 13.9s | 0% | 0% | 0% | | 0.93 |
+| cached (before the fix) | 0.0128 | −21% | 9.1s | 13.5s | 47% | 0% | 0% | | 0.93 |
+| cached | 0.0106 | −35% | 9.0s | 13.4s | 64% | 99% | 0% | | 0.93 |
+| haiku | 0.0005 | −97% | 4.4s | 5.6s | 66% | 99% | 100% | | **0.73** |
+| opus | 0.0212 | +30% | 13.1s | **19.8s** | 64% | 99% | 0% | | 0.93 |
+| routed | 0.0061 | −62% | 5.7s | 13.4s | 64% | 98% | 50% | | 0.93 |
+| cascade | 0.0032 | −80% | 4.6s | **17.0s** | 65% | 99% | 78% | 22% | 0.93 |
+| **hybrid (chosen)** | **0.0048** | **−71%** | **4.6s** | **13.5s** | 64% | 98% | 68% | 9% | **0.93** |
+
+**Where Haiku fails:** `stale` (1.00 → 0.40), `synthesis` (1.00 → 0.50) and `seo_bait` (1.00 → 0.67). It quotes the superseded 2024 price list, and it answers only one part of a multi-part question.
+
+**The decision** (`compare_configs.py ... --max-p95 15`: at most 3 points lost in pass rate, no category drops by more than 20 points): `haiku` is out on quality, `opus` and `cascade` are out on p95, and **`hybrid` is the cheapest allowed configuration: 71% cheaper than baseline**, with the same quality in every category and a p50 twice as fast. At 2,000 questions a day that is about $288 a month instead of $978.
+
+**Gate:** `baseline` is blocked on cost (0.01629 > 0.008), `cascade` on latency (p95 17.02 > 15), and `haiku` on quality and regressions. `hybrid` passes and is the approved baseline (28/30 tasks).
+
+**Pull requests** (base branch `lesson-5`, gate run by GitHub Actions):
+- [PR #3](https://github.com/rivky9523/research-evals/pull/3): `ACTIVE = "hybrid"`. ✅ Pass.
+- [PR #4](https://github.com/rivky9523/research-evals/pull/4): `ACTIVE = "haiku"`. ❌ Regression: `must_not_say 0.900 < 0.95; vital_covered 0.806 < 0.85; task_pass_rate 0.733 < 0.9`, plus 6 tasks that passed in hybrid and fail now (y01, t01, m05, m06, m07, m10).
+
+## Screenshots
+
+| | |
 |---|---|
-| `research/agent.py` | הסוכן: שני כלים (`search`, `fetch`) ולולאה. מחזיר גם עלות, זמן ופירוק של ה־tokens |
-| `research/llm.py` | `build_request`: הבקשה למודל, בדיוק הארגומנטים של `client.messages.create` (שלב 2a). ושני "מודלים": מדומה ו־Claude |
-| `research/prompts.py` | ההנחיות. `v4` היא מה שרץ בפרודקשן (שלב 2b) |
-| `research/router.py` | `route` ו־`needs_escalation`: איזה מודל עונה על איזו שאלה (שלב 3) |
-| `research/configs.py` | התצורות שמודדים: מודל, cache, router. `ACTIVE` היא מה שבפרודקשן |
-| `research/pricing.py` | מחירי המודלים, ומהירות המודל המדומה |
-| `research/sim_cache.py` | ה־cache המדומה, עם הכללים של ה־Claude API |
-| `bench.py` | מודד תצורה אחת או כמה: איכות, עלות לתשובה, p50 ו־p95 |
-| `compare_configs.py` | משווה תצורות, לפי קטגוריה, ובוחר לפי כללים |
-| `evals/` | ה־dataset וה־evaluators משיעור 4, מוכנים |
-| `gate.py`, `thresholds.json` | השער משיעור 4, עם כלל תקציב (האתגר) |
-| `REPORT.md` | תבנית הדוח |
+| Terminal output of `python compare_configs.py baseline cached haiku opus routed cascade hybrid --max-p95 15`: the decision | ![decision](screenshots/compare-configs-decision.png) |
+| Terminal output of `python gate.py --config baseline`: blocked on cost | ![gate baseline](screenshots/gate-baseline-blocked.png) |
+| Terminal output of `python gate.py --config cascade`: blocked on p95 latency | ![gate cascade](screenshots/gate-cascade-blocked.png) |
+| Terminal output of `python gate.py --config hybrid`: passed | ![gate hybrid](screenshots/gate-hybrid-passed.png) |
+| [PR #3](https://github.com/rivky9523/research-evals/pull/3), `ACTIVE = "hybrid"`: the gate passes | ![passed pr](screenshots/passed-pr-comment.png) |
+| [PR #3](https://github.com/rivky9523/research-evals/pull/3), Checks tab: the `gate` job succeeded | ![passed checks](screenshots/passed-pr-checks.png) |
+| [PR #4](https://github.com/rivky9523/research-evals/pull/4), `ACTIVE = "haiku"`: the gate blocks it on quality and regressions | ![blocked pr](screenshots/blocked-pr-comment.png) |
+| [PR #4](https://github.com/rivky9523/research-evals/pull/4), Checks tab: the `gate` job failed | ![blocked checks](screenshots/blocked-pr-checks.png) |
 
-## התקנה
+## How to run
 
-נדרש Python 3.10 ומעלה. אם הערכה של שיעור 4 עבדה אצלך, גם זו תעבוד.
+Python 3.10+.
 
 ```
 pip install -r requirements.txt
+copy .env.example .env          # Mac/Linux: cp. Fill in the Langfuse keys.
 python check_setup.py
-python bench.py --config baseline --only s01,c01 --trials 1
+python build_dataset.py         # uploads the 30 tasks to Langfuse
+python bench.py --config baseline,cached,haiku,opus,routed,cascade,hybrid
+python compare_configs.py baseline cached haiku opus routed cascade hybrid --max-p95 15
+python gate.py --config baseline            # blocked: cost
+python gate.py --config hybrid --approve    # passes, writes baseline.json
 ```
 
-**Langfuse:** אותם מפתחות משיעורים 3 ו־4. מעתיקים את `.env.example` ל־`.env` ומדביקים. בלי מפתחות הכול עובד מקומית, והתוצאות נשמרות ב־`runs/`. עם מפתחות, כל תצורה היא experiment ב־Langfuse, ובכל trace רואים לכל קריאה למודל את ה־tokens לפי סוג (רגיל, נקרא מה־cache, נכתב ל־cache) ואת העלות.
+No Claude API key is needed: the agent and the judges run on a free, deterministic simulated model (Haiku, Sonnet and Opus sizes, real prices, a cache with the Claude API rules).
+Without Langfuse keys everything still runs locally, and the results are saved to `runs/`.
 
-**ה־dataset שלך משיעור 4:** בערכה יש 20 משימות ב־`evals/tasks.jsonl`, ו־10 משימות לדוגמה ב־`evals/my_tasks.jsonl`. אפשר להחליף את הקובץ השני ב־`my_tasks.jsonl` שכתבת בשיעור 4. כך גם המדידה כאן נשענת על המשימות שלך.
+## Project layout
 
-**בלי מפתח של Claude.** ברירת המחדל, `LLM_BACKEND=sim`, היא מודל מדומה בשלושה גדלים, כמו Claude: Haiku, Sonnet ו־Opus. הוא לא באמת מחכה. הוא מחשב כמה זמן מודל אמיתי בגודל הזה היה לוקח, ומחייב לפי המחירים האמיתיים. התוצאות קבועות: אותה הרצה נותנת אותם מספרים.
-
-## איך קוראים את הפלט של `bench.py`
-
-```
-config                $/task     p50     p95  cache prefix  haiku    pass vital  grnd
-baseline           $  0.0158    9.0s   13.9s     0%     0%     0%    0.93  0.93  0.88
-```
-
-| עמודה | מה זה |
+| Path | Contents |
 |---|---|
-| `$/task` | עלות ממוצעת של ריצה אחת של משימה אחת. כל הקריאות למודל, לפי סוג ה־token |
-| `p50`, `p95` | שניות לריצה: החציון, והזנב האיטי (95% מהריצות מהירות יותר) |
-| `cache` | איזה חלק מכל ה־input נקרא מה־cache |
-| `prefix` | באיזה חלק מהריצות כבר **הקריאה הראשונה** קראה משהו מה־cache. בקריאה הראשונה אין עוד שיחה. אפשר לקרוא רק את מה שזהה בכל ריצה: ה־tools וה־system prompt |
-| `haiku` | איזה חלק מהתשובות הגיע מ־Haiku |
-| `pass`, `vital`, `grnd` | איכות, כמו בשיעור 4: `task_pass_rate`, `vital_covered`, `groundedness` |
+| `research/` | The agent: tools and loop (`agent.py`), the request and the models (`llm.py`), prompts (`prompts.py`), router and cascade (`router.py`), configurations (`configs.py`), prices (`pricing.py`), the simulated cache (`sim_cache.py`) |
+| `corpus/` | The documents the agent searches: company docs and three "web" pages |
+| `evals/` | Tasks, code evaluators, judges, experiment runner |
+| `bench.py`, `compare_configs.py` | Measure configurations (quality, cost, time) and pick one under explicit rules |
+| `gate.py`, `thresholds.json`, `baseline.json` | The quality and budget gate |
+| `.github/workflows/eval-gate.yml` | The GitHub Actions workflow (runs the gate on every PR) |
+| `screenshots/` | The screenshots above |
+| `REPORT.md` | The report (Hebrew) |
 
-## השלבים
-
-### 1. מדידה לפני שינוי (20 דקות)
-
-```
-python bench.py --config baseline
-```
-
-1. רשמי בדוח את השורה של `baseline`. זה המצב בפרודקשן, וכל שינוי יימדד מולו.
-2. פתחי ב־`runs/baseline.json` משימה אחת, ובדקי ב־`trials` כמה עלתה וכמה זמן לקחה. עם מפתחות, פתחי את ה־trace שלה ב־Langfuse: כמה קריאות למודל, וכמה tokens נכנסו לכל אחת? למה ה־input של הקריאה השלישית גדול בהרבה מזה של הראשונה?
-3. חשבי: אם הסוכן עונה על 2,000 שאלות ביום, כמה זה עולה בחודש?
-
-### 2. Prompt caching (45 דקות)
-
-**2a. להפעיל.** ב־`research/llm.py`, בפונקציה `build_request`, ממשי את שני ה־breakpoints. ההסבר המלא נמצא ב־docstring של הפונקציה:
-- `cache_control` על ה־system prompt. ה־tools וה־system זהים בכל ריצה, ולכן כל משימה יכולה לקרוא אותם מה־cache.
-- `cache_control` ברמת הבקשה (automatic caching). הוא מסמן את הבלוק האחרון, וכך כל סבב בלולאה קורא את כל השיחה עד עכשיו מה־cache.
-
-```
-python bench.py --config cached --name cached-before-fix
-```
-
-`cache` צריך לעלות מ־0%. אבל הסתכלי על `prefix`.
-
-**2b. למצוא את מה ששובר את ה־cache.** אם `prefix` הוא 0%, משהו בתחילת הבקשה משתנה מריצה לריצה, ושום משימה לא קוראת את ה־system prompt שמשימה אחרת כתבה. פתחי את `research/prompts.py` ומצאי את הסיבה. תקני כך שהמידע לא ילך לאיבוד: צוות הלוגים עדיין צריך את מזהה הריצה. רמז: גם `first_message` נמצאת שם.
-
-```
-python bench.py --config cached
-python compare_configs.py baseline cached-before-fix cached
-```
-
-בדוח: כמה חסך ה־cache לפני התיקון וכמה אחריו, ומה קרה ל־p50. למה ה־cache חוסך הרבה כסף ומעט זמן בסוכן הזה? רמז: איפה הולך רוב הזמן של קריאה, בקריאת ה־input או בכתיבת ה־output?
-
-### 3. Model routing (50 דקות)
-
-**3a. איפה המודל הזול נכשל.**
-
-```
-python bench.py --config haiku,opus
-python compare_configs.py cached haiku opus
-```
-
-Haiku זול פי 20 בערך. הסתכלי על הטבלה לפי קטגוריה ועל רשימת המשימות שנכשלו. באילו סוגי שאלות הוא נכשל? פתחי שתיים מהן ב־`runs/haiku.json` וקראי את התשובות. ומה עם Opus: האם האיכות שלו מצדיקה את המחיר?
-
-**3b. router.** ב־`research/router.py`, בפונקציה `route`, כתבי כללים על הטקסט של השאלה: אילו שאלות הולכות ל־Sonnet, ואילו ל־Haiku. אסור להסתכל על `metadata` של ה־dataset: בפרודקשן אף אחד לא מתייג את השאלות.
-
-```
-python bench.py --config routed
-python compare_configs.py cached haiku routed
-```
-
-המטרה: איכות כמו `cached`, ובכמה שיותר שאלות על Haiku.
-
-**3c. cascade.** ב־`needs_escalation`, באותו קובץ, כתבי בדיקות זולות בקוד. Haiku עונה ראשון, ואם הבדיקה נכשלת, אותה שאלה רצה שוב על Sonnet. גם כאן מותר להסתכל רק על מה שהריצה רשמה (`citations`, `fetched`, `report`), ולא על התשובה הנכונה.
-
-```
-python bench.py --config cascade
-```
-
-שימי לב לעמודה `escal` ב־`compare_configs.py`, ול־p95: שאלה שעברה ל־Sonnet שילמה פעמיים, בכסף ובזמן.
-
-### 4. ההחלטה (15 דקות)
-
-```
-python compare_configs.py baseline cached haiku opus routed cascade --max-p95 15
-```
-
-הכלל: מותר לאבד לכל היותר 3 נקודות ב־pass rate, ואף קטגוריה לא יורדת ביותר מ־20 נקודות. מבין התצורות שעומדות בכלל, הזולה מנצחת. הכללים כתובים בראש `compare_configs.py`, ומשנים אותם בפרמטרים. בדוח: איזו תצורה נבחרה, כמה היא חוסכת, ומה היית בודקת לפני שמעבירים אותה לפרודקשן עם Claude אמיתי.
-
-### 5. דוח (10 דקות)
-
-`REPORT.md`: הטבלה לפני ואחרי, מה שבר את ה־cache ואיך תיקנת, כללי ה־router, וההחלטה. עם מפתחות: קישור להשוואת ה־experiments ב־Langfuse.
-
-### 6. אתגר: שער תקציב
-
-ב־`thresholds.json` יש עכשיו חלק `perf`: עלות לתשובה ו־p95. בפונקציה `check` שב־`gate.py`, ממשי את הכלל: ערך חסר נחשב כישלון, וגם ערך מעל `max`.
-
-```
-python gate.py --config baseline
-python gate.py --config routed --approve
-```
-
-`baseline` צריכה להיחסם על העלות. תצורה שעוברת נשמרת ב־`baseline.json`. בריפו מהשיעור הקודם: PR שמשנה את `ACTIVE` ב־`research/configs.py` לתצורה שבחרת. ה־workflow צריך לעבור. PR שני מעביר הכול ל־`haiku`, וצריך להיחסם על איכות.
-
-## איך המודל המדומה מתנהג
-
-| | Haiku | Sonnet | Opus |
-|---|---|---|---|
-| מחיר input / output ($ למיליון) | 0.10 / 0.50 | 2 / 10 | 4 / 20 |
-| קריאה מה־cache / כתיבה ל־cache | 0.01 / 0.125 | 0.10 / 2.50 | 0.20 / 5.00 |
-| זמן עד ה־token הראשון (בלי input) | 0.30 ש׳ | 0.55 ש׳ | 0.80 ש׳ |
-| עיבוד 1,000 tokens של input | 0.04 ש׳ | 0.12 ש׳ | 0.20 ש׳ |
-| כתיבה (tokens לשנייה) | 170 | 75 | 48 |
-| טעויות | מתעלם מ"כל חלקי השאלה", בחצי מהמקרים מפספס מסמך שהוחלף, ומבלבל מקורות קצת יותר | כמו בשיעור 4 | קצת פחות טעויות מ־Sonnet |
-
-- **ה־cache המדומה** עובד לפי הכללים של ה־Claude API: התאמה של prefix בדיוק, החל מההתחלה. מינימום של 512 tokens, ומתחתיו אין cache, בלי שגיאה. ה־cache חי 5 דקות, והוא נפרד לכל מודל. קריאה מה־cache מהירה פי 10 מעיבוד מלא.
-- **הזמן המדומה** משתנה קצת מריצה לריצה, כמו באמת. לכן p95 גבוה מ־p50.
-- **הכללים בהנחיה** (`רק מקור שפתחת`, `בתוקף`, `כל חלקי השאלה` ואחרים) פועלים כמו בשיעור 4.
-
-## בונוס: Claude אמיתי
-
-ב־`.env`: `LLM_BACKEND=anthropic` ו־`ANTHROPIC_API_KEY=...`. עכשיו הזמן נמדד, וה־cache הוא ה־cache האמיתי של Anthropic. בדקי ב־Langfuse שהקריאה השנייה בכל ריצה מראה `cache_read_input_tokens`. ריצה מלאה של תצורה אחת, 30 משימות כפול 3 ניסיונות, עולה כמה דולרים. כדאי להתחיל ב־`--only` וב־`--trials 1`.
-
-## תקלות נפוצות
-
-| מה רואים | מה עושים |
-|---|---|
-| `cache` הוא 0% אחרי 2a | `build_request` לא מחזירה את הסימונים. ודאי ש־`req["system"]` היא רשימה עם בלוק אחד, ושיש `req["cache_control"]` |
-| `prefix` הוא 0% | זה שלב 2b: משהו ב־system prompt משתנה בכל ריצה |
-| `routed` זהה ל־`cached` | `route` עדיין מחזירה `SONNET` לכל השאלות |
-| `no configuration 'x'` | השם לא נמצא ב־`CONFIGS` שב־`research/configs.py` |
+`.env` (keys) and `runs/` (local results) are not committed.

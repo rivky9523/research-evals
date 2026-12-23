@@ -102,7 +102,7 @@ def write_summary(summary: dict, failures: list) -> Path:
     for m, rule in perf.items():
         v = summary["perf"].get(m)
         bad = any(f[0] == m for f in failures)
-        lines.append(f"| {m} | {'—' if v is None else f'{v:.4g}'}{' ❌' if bad else ''} | ≤ {rule['max']} |")
+        lines.append(f"| {m} | {'—' if v is None else f'{v:.4g}'}{' ❌' if bad else ''} | ≤ {rule.get('max', '—')} |")
     for f in failures:
         if f[0] == "baseline":
             lines.append(f"\n❌ {f[3]}")
