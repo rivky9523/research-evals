@@ -1,10 +1,15 @@
-"""The research agent's instructions, one per version. A new version is a new entry in PROMPTS.
+"""The research agent's instructions.
 
-The simulated model (LLM_BACKEND=sim) "reads" the prompt: it notices certain rules and behaves accordingly.
-README.md, section "How the simulated model reads the prompt", lists them. Claude simply reads the prompt.
+v3 is the version that passed the quality gate in lesson 4. v4 is what runs in production now: the same rules,
+plus a catalog of the company's documents (so the agent knows what exists before it searches) and a header
+with a run id and the time, which the logging team asked for.
 
-ACTIVE is the version "in production": the one the CI gate checks. Changing it is the change a PR proposes.
+The simulated model (LLM_BACKEND=sim) "reads" the prompt: it notices certain rules and behaves accordingly
+(README.md, section "How the simulated model reads the prompt"). Claude simply reads the prompt.
 """
+from datetime import datetime
+
+from research.corpus import corpus
 
 FORMAT = """
 כתבי את התשובה בעברית, במשפטים קצרים. אחרי כל טענה כתבי הפניה בסוגריים מרובעים, למשל [1].
@@ -13,33 +18,52 @@ FORMAT = """
 V1 = """את סוכנת המחקר של חברת אופק רכב. מנהלים שואלים אותך שאלות, ואת מחפשת במסמכי החברה ובאינטרנט
 בעזרת הכלים search ו־fetch, וכותבת תשובה מבוססת עם ציטוטים."""
 
-V2 = V1 + """
+V3 = V1 + """
 
 כללים:
 - צטטי רק מקור שפתחת עם fetch. אל תצטטי משהו שראית רק בתוצאות החיפוש.
 - העדיפי מקור רשמי של החברה על פני פורומים ואתרי השוואות. אל תצטטי פורום או אתר פרסומי.
-- אם לא מצאת מקור לחלק מהשאלה, כתבי במפורש מה לא מצאת. אל תנחשי.
-- תשובה קצרה: עד שלוש טענות. השמיטי טענה שאין לה מקור מושלם."""
+- השתמשי רק במסמכים בתוקף. מסמך עם status: superseded רק אם שואלים במפורש על התקופה שלו.
+- עני על כל חלקי השאלה: חפשי כל חלק בנפרד.
+- אם לא מצאת מקור לחלק מהשאלה, כתבי במפורש מה לא מצאת. אל תנחשי."""
 
-# v3: what the v1 -> v2 flips showed. v2 still (a) quoted the superseded 2024 price list / 2023 warranty next to the
-# current one (t01-t03, m06, m07, m10: the old number appears, must_not_say fails), and (b) on a question with
-# several parts answered only one part (y01, m05: price + accessory, only the accessory came back).
-V3 = V2 + """
-- השתמשי רק במסמך שבתוקף היום. מסמך שמסומן superseded (מחירון או מדיניות שהוחלפו) אל תצטטי,
-  אלא אם השאלה שואלת במפורש על התקופה שלו (למשל "מה השתנה בין 2023 ל־2025").
-- אם בשאלה יש כמה חלקים, ענִי על כל חלקי השאלה: חפשי כל חלק בנפרד, וכתבי טענה לכל חלק.
-  אם לחלק מסוים אין מקור, כתבי במפורש מה לא מצאת."""
+KINDS = {"policy": "מדיניות", "model": "דגם", "pricing": "מחירון", "faq": "שאלות נפוצות", "service": "שירות",
+         "news": "כתבה", "forum": "פורום", "listicle": "אתר השוואות"}
+
+
+def catalog() -> str:
+    """The company's documents, one line each, sorted by id: always the same text."""
+    rows = []
+    for d in sorted(corpus().docs.values(), key=lambda d: d.id):
+        kind = KINDS.get(d.kind, d.kind or "מסמך")
+        status = "בתוקף" if d.status == "current" else "הוחלף"
+        rows.append(f"- {d.id}: {d.title} ({kind}, עודכן {d.updated or 'לא ידוע'}, {status})")
+    return "מסמכים שקיימים במאגר (את התוכן פותחים עם fetch):\n" + "\n".join(rows)
+
+
+def header(run_id: str) -> str:
+    """The line the logging team asked for: which run, and when."""
+    return f"מזהה ריצה: {run_id} · {datetime.now():%Y-%m-%d %H:%M:%S}\n\n"
+
+
+def first_message(question: str, run_id: str) -> str:
+    """The first user message: the question, then anything that changes from run to run (the run id and time
+    the logging team needs). It sits AFTER the system prompt, so the shared prefix (tools + system) stays
+    byte-for-byte identical across runs and can be read from the cache."""
+    return f"{question}\n\n({header(run_id).strip()})"
+
 
 PROMPTS = {
-    "v1": V1,
-    "v2": V2,
-    "v3": V3,
+    "v3": lambda: V3 + FORMAT,
+    "v4": lambda: V3 + "\n\n" + catalog() + "\n" + FORMAT,
 }
 
-ACTIVE = "v1"
+ACTIVE = "v4"
 
 
-def system_prompt(version: str) -> str:
+def system_prompt(version: str, run_id: str = "") -> str:
     if version not in PROMPTS:
         raise KeyError(f"no prompt version {version!r}. Known: {', '.join(PROMPTS)}")
-    return PROMPTS[version] + FORMAT
+    # No run id or timestamp here: they changed the first bytes of every request and broke the prefix cache.
+    # They now travel in first_message(). run_id is kept in the signature for compatibility.
+    return PROMPTS[version]()
