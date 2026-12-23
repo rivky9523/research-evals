@@ -147,5 +147,26 @@ https://cloud.langfuse.com/project/cmx58mwa000zead0ek8cq5ysc/experiments/results
 | **hybrid** | ✅ | `--approve`: 28 מתוך 30 משימות עברו, נשמרו ב־`baseline.json` |
 
 - **הפלט של `gate.py --config baseline`, השורה שחסמה:** `GATE FAILED: cost_per_task: 0.01629 > 0.008`
-- **PR שעבר (`ACTIVE = "hybrid"`):** ___
-- **PR שנחסם (`ACTIVE = "haiku"`): איזה כלל חסם?** איכות ורגרסיה, לא תקציב. haiku זולה ומהירה (0.0005$, p95 5.6 שניות) ועוברת את כלל התקציב, אבל נחסמת על `must_not_say`, `vital_covered` ו־`task_pass_rate`, ועל 6 משימות שעברו בתצורה המאושרת ונכשלות עכשיו. ___
+ה־PR־ים נפתחו בריפו משיעור 4, `rivky9523/research-evals`. ענף הבסיס הוא `lesson-5`: קוד שיעור 5, עם `ACTIVE = "baseline"` ועם `baseline.json` של hybrid. `main` נשאר ההגשה של שיעור 4. ה־workflow `research-agent-gate` רץ על כל PR דרך `langfuse/experiment-action`, והתוצאות ב־CI זהות לתוצאות המקומיות.
+
+- **PR שעבר (`ACTIVE = "hybrid"`):** https://github.com/rivky9523/research-evals/pull/3
+  הסטטוס ✅ Pass (`gate-hybrid`). task_pass_rate 0.933, vital_covered 0.875, must_not_say 0.989, cost_usd 0.005, on_haiku 0.678, escalated 0.089. [הריצה ב־GitHub Actions](https://github.com/rivky9523/research-evals/actions/runs/51446122393)
+- **PR שנחסם (`ACTIVE = "haiku"`):** https://github.com/rivky9523/research-evals/pull/4
+  הסטטוס ❌ Regression (`gate-haiku`). [הריצה ב־GitHub Actions](https://github.com/rivky9523/research-evals/actions/runs/51446134673)
+  **איזה כלל חסם?** איכות ורגרסיה, לא תקציב. haiku זולה ומהירה (cost_usd 0.001, latency 4.4 שניות) ועוברת את כלל התקציב, אבל נחסמת:
+  `RegressionError: must_not_say: 0.900 < 0.95; vital_covered: 0.806 < 0.85; task_pass_rate: 0.733 < 0.9; baseline: passed in hybrid (approved), fail now: y01, t01, m05, m06, m07, m10`
+  המסקנה: השער חוסם בשני הכיוונים. baseline יקרה מדי (חלק התקציב), ו־haiku זולה אבל גרועה מדי (חלק האיכות והרגרסיה). רק תצורה שעומדת בשניהם עוברת.
+
+## צילומי מסך (`screenshots/`)
+
+| קובץ | מה רואים |
+|---|---|
+| `compare-configs-decision.png` | הפלט המלא של `compare_configs.py ... hybrid --max-p95 15`: הטבלה, הקטגוריות וההחלטה (חלק 4) |
+| `gate-baseline-blocked.png` | `gate.py --config baseline`: השער נחסם על `cost_per_task 0.01629 > 0.008` (חלק 5) |
+| `gate-cascade-blocked.png` | `gate.py --config cascade`: השער נחסם על `latency_p95 17.02 > 15`, כלל הזמן |
+| `gate-hybrid-passed.png` | `gate.py --config hybrid`: השער עובר |
+| `passed-pr-comment.png` | התגובה של השער ב־PR #3 (hybrid): ✅ Pass, עם כל הציונים |
+| `blocked-pr-comment.png` | התגובה של השער ב־PR #4 (haiku): ❌ Regression, עם שורת ה־RegressionError |
+| `passed-pr-checks.png`, `blocked-pr-checks.png` | לשונית Checks של שני ה־PR־ים: ה־job `gate` הצליח ב־#3 ונכשל ב־#4 |
+
+צילומי הטרמינל הם הפלט של ההרצה המקומית, כפי שהוא. צילומי ה־PR־ים נלקחו מהדפים הציבוריים ב־GitHub.
