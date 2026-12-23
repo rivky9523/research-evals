@@ -59,9 +59,12 @@ def needs_escalation(result: dict) -> tuple[bool, str]:
     unopened = [d for d in cited if d not in result["fetched"]]
     if unopened:
         return True, f"cited but not fetched: {', '.join(unopened)}"
-    # 3. A superseded document, when the question did not ask about its period (no year in the question).
-    old = [d for d in cited if d in docs and docs[d].status == "superseded"]
-    if old and not re.search(r"20\d\d", question):
+    # 3. A superseded document, unless the question asks about its own period: the document's year appears in the
+    #    question ("בין מדיניות 2023 למדיניות 2025" may cite warranty-2023; "שנמסר ב־2025" may not).
+    asked_years = set(re.findall(r"20\d\d", question))
+    old = [d for d in cited if d in docs and docs[d].status == "superseded"
+           and not asked_years & set(re.findall(r"20\d\d", docs[d].id + " " + docs[d].title))]
+    if old:
         return True, f"cites superseded: {', '.join(old)}"
     # 4. A multi-part question answered with fewer cited claims than it has parts: a part was skipped.
     parts = len(split_parts(question))
