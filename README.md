@@ -2,14 +2,14 @@
 
 **Authors:** RIVKY PERETZ, YEHUDIT POLLACK
 
-Lesson 5 exercise: Token Economics and Model Choice (cost, routing and caching).
-The company, documents, websites and data are fictional and were written for the exercise.
+Token economics and model choice for an AI research agent: measuring cost, latency and quality, prompt caching, and model routing.
+The company, documents, websites and data are fictional.
 
-The full write-up (in Hebrew, as submitted) is in [REPORT.md](REPORT.md).
+The full write-up (in Hebrew) is in [REPORT.md](REPORT.md).
 
 ## The goal
 
-The research agent from lesson 4 passes the quality gate, but every answer ran on Sonnet with no cache. The finance team asked to cut the cost per answer in half, without losing quality and without making the agent slower.
+The research agent passes its quality gate (citations, groundedness, coverage), but every answer ran on Sonnet with no cache. The finance team asked to cut the cost per answer in half, without losing quality and without making the agent slower.
 We measured quality, cost and time on the same dataset (30 tasks × 3 trials), added prompt caching, found what broke it, routed questions between Haiku and Sonnet, and added a budget rule to the gate.
 
 ## What we built
@@ -25,7 +25,7 @@ We measured quality, cost and time on the same dataset (30 tasks × 3 trials), a
 
 ## Results
 
-30 tasks (the kit's 20 + our 10 from lesson 4) × 3 trials, simulated model (`LLM_BACKEND=sim`, deterministic). Each configuration is a Langfuse experiment and starts with a cold cache.
+30 research tasks (including 10 we wrote) × 3 trials, simulated model (`LLM_BACKEND=sim`, deterministic). Each configuration is a Langfuse experiment and starts with a cold cache.
 
 | Config | $ / answer | vs baseline | p50 | p95 | cache | prefix | on Haiku | escalated | pass rate |
 |---|---|---|---|---|---|---|---|---|---|
@@ -85,7 +85,7 @@ Without Langfuse keys everything still runs locally, and the results are saved t
 |---|---|
 | `research/` | The agent: tools and loop (`agent.py`), the request and the models (`llm.py`), prompts (`prompts.py`), router and cascade (`router.py`), configurations (`configs.py`), prices (`pricing.py`), the simulated cache (`sim_cache.py`) |
 | `corpus/` | The documents the agent searches: company docs and three "web" pages |
-| `evals/` | Tasks, code evaluators, judges, experiment runner (from lesson 4) |
+| `evals/` | Tasks, code evaluators, judges, experiment runner |
 | `bench.py`, `compare_configs.py` | Measure configurations (quality, cost, time) and pick one under explicit rules |
 | `gate.py`, `thresholds.json`, `baseline.json` | The quality and budget gate |
 | `.github/workflows/eval-gate.yml` | The GitHub Actions workflow (runs the gate on every PR) |
