@@ -1,6 +1,6 @@
 # Evaluating the "Ofek Cars" Research Agent
 
-**Authors:** Rivky Peretz and Yehudit Pollak (רבקי פרץ ויהודית פולק)
+**Author:** RIVKA PERETZ
 
 Lesson 4 exercise: Deep Research and Advanced Evaluation (evaluators, LLM judges and a CI/CD quality gate).
 The company, documents, websites and data are fictional and were written for the exercise.
