@@ -1,6 +1,6 @@
 # דוח: Token Economics לסוכן המחקר
 
-**שם:** RIVKY PERETZ, YEHUDIT POLLACK
+**שם:** RIVKA PERETZ
 
 כל המדידות: 30 משימות (20 של הערכה ועוד 10 שלנו מ־`my_tasks.jsonl` של שיעור 4) × 3 ניסיונות, `LLM_BACKEND=sim`, הנחיה v4. כל תצורה רצה כ־experiment ב־Langfuse על ה־dataset `research/ofek-regression`, וכל אחת מתחילה עם cache קר.
 
