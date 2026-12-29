@@ -1,6 +1,6 @@
 # Token Economics for the "Ofek Cars" Research Agent
 
-**Authors:** RIVKY PERETZ, YEHUDIT POLLACK
+**Author:** RIVKA PERETZ
 
 Token economics and model choice for an AI research agent: measuring cost, latency and quality, prompt caching, and model routing.
 The company, documents, websites and data are fictional.
